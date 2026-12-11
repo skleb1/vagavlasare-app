@@ -97,7 +97,7 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
 <body>
 <main>
 <header class="top">
-  <div class="ttl">Vågläsare <span class="ver">v27</span></div>
+  <div class="ttl">Vågläsare <span class="ver">v28</span></div>
   <div class="mut" id="expInfo"></div>
 </header>
 <div id="note"></div>
@@ -200,12 +200,13 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
     </div>
     <label class="switch" id="wbRow" style="display:none"><input type="checkbox" id="wbLock"> Lås färgbalansen</label>
     <label class="switch" id="torchRow" style="display:none"><input type="checkbox" id="torch"> Ficklampa (kan ge blänk i displayen)</label>
-    <label class="switch"><input type="checkbox" id="autoFind"> Hitta den gröna displayen automatiskt</label>
+    <label class="switch"><input type="checkbox" id="autoFind"> <span id="autoFindTxt">Hitta den gröna displayen automatiskt</span></label>
     <div class="mut" style="margin-top:6px" id="camInfo">Starta kameran för att se vilka inställningar den har.</div>
   </div>
 
   <div class="lbl">Avläsning</div>
   <div class="card">
+    <div class="set" style="grid-template-columns:1fr;margin-bottom:6px"><div><label>Vågtyp</label><select id="sScale"><option value="envy">Envy – grön display</option><option value="triton">MyWeigh Triton T2 – röd display</option></select></div></div>
     <label class="switch"><input type="checkbox" id="auto" checked> Spara automatiskt när vikten är stabil</label>
     <label class="switch"><input type="checkbox" id="camSwap"> Se byten med kameran (även när vikten blir exakt densamma)</label>
     <div class="set" style="margin-top:8px">
@@ -268,7 +269,7 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
   </div>
 
   <button id="btnClear" class="wide danger" style="margin:16px 0 8px">Ny vecka (rensa allt)</button>
-  <div class="mut" style="text-align:center;margin-bottom:8px">Vågläsare version 27</div>
+  <div class="mut" style="text-align:center;margin-bottom:8px">Vågläsare version 28</div>
 </section>
 </main>
 
@@ -294,7 +295,7 @@ const store = {
 };
 
 // ---------- Inställningar & data ----------
-const S = Object.assign({swapMs:150,platMs:400,chanMode:'luma',perDigit:false,kMode:'rel',edgeFrac:0.05,autoFind:true,roi:null,decimals:2,slant:4,k:0.12,stableSec:1.0,minW:1,target:170,tol:0.02,invert:false,auto:true,dev:0.25,zoom:null,focusMan:false,focusDist:null,wbLock:false,torch:false,copySep:'.', nSaveBeep:true, nVib:true, nDev:true, nDup:true, nLost:true, nDone:true, rWeek:false, rDay:6, rTime:'08:00', rResign:true, rExcel:false, camSwap:true}, store.get('vag_settings7', {}));
+const S = Object.assign({swapMs:150,platMs:400,chanMode:'luma',perDigit:false,kMode:'rel',edgeFrac:0.05,autoFind:true,roi:null,decimals:2,slant:4,k:0.12,stableSec:1.0,minW:1,target:170,tol:0.02,invert:false,auto:true,dev:0.25,zoom:null,focusMan:false,focusDist:null,wbLock:false,torch:false,copySep:'.', nSaveBeep:true, nVib:true, nDev:true, nDup:true, nLost:true, nDone:true, rWeek:false, rDay:6, rTime:'08:00', rResign:true, rExcel:false, camSwap:true, scale:'envy'}, store.get('vag_settings7', {}));
 const newData = () => ({dosor:[], lock:[], mode:'dosor', hist:[]});
 let D = Object.assign(newData(), store.get('vag_data', {}));
 const saveS = () => store.set('vag_settings7', S);
@@ -483,11 +484,17 @@ document.querySelector('.tabbar').onclick=e=>{ const b=e.target.closest('button'
 
 // ---------- Inställningsfält ----------
 function bindSet(){
-  const map=[['sDec','decimals',parseInt],['sSlant','slant',parseFloat],['sStable','stableSec',parseFloat],['sMin','minW',parseFloat],['sTarget','target',parseInt],['sTol','tol',parseFloat],['sDev','dev',parseFloat]];
+  const map=[['sDec','decimals',parseInt],['sStable','stableSec',parseFloat],['sMin','minW',parseFloat],['sTarget','target',parseInt],['sTol','tol',parseFloat],['sDev','dev',parseFloat]];
   for(const [id,k,p] of map){ const el=$(id); el.value=S[k]; el.addEventListener('input',()=>{ const v=p(el.value); if(!isNaN(v)){ S[k]=v; saveS(); showVals(); if(['target','decimals','dev'].includes(k)) render(); } }); }
+  // lutningen sparas per vågtyp (Envy-siffrorna lutar ~4°, Tritons står raka)
+  const sl=$('sSlant'); sl.value=curSlant(); sl.addEventListener('input',()=>{ const v=parseFloat(sl.value); if(!isNaN(v)){ S[S.scale==='triton'?'slantT':'slant']=v; saveS(); showVals(); } });
   $('sSep').value=S.copySep; $('sSep').onchange=()=>{ S.copySep=$('sSep').value; saveS(); };
   $('sInv').checked=S.invert; $('sInv').onchange=()=>{ S.invert=$('sInv').checked; saveS(); };
   $('autoFind').checked=S.autoFind; $('autoFind').onchange=()=>{ S.autoFind=$('autoFind').checked; saveS(); };
+  $('sScale').value=S.scale||'envy';
+  $('sScale').onchange=()=>{ S.scale=$('sScale').value; autoRoi=null; roiPend=null; if(S.autoFind) S.roi=null; panRef=null; panRefWant=true; panRoiKey=''; hist=[]; saveS(); updScaleTexts(); $('sSlant').value=curSlant(); showVals();
+    toast(S.scale==='triton'?'Vågtyp: Triton (röd display)':'Vågtyp: Envy (grön display)'); };
+  updScaleTexts();
   $('auto').checked=S.auto; $('auto').onchange=()=>{ S.auto=$('auto').checked; saveS(); };
   for(const id of ['nSaveBeep','nVib','nDev','nDup','nLost','nDone','camSwap']){ $(id).checked=!!S[id]; $(id).onchange=()=>{ S[id]=$(id).checked; saveS(); }; }
   $('rDay').value=String(S.rDay); $('rTime').value=S.rTime;
@@ -495,7 +502,8 @@ function bindSet(){
   $('rDay').onchange=()=>{ S.rDay=+$('rDay').value; saveS(); remindSync(); }; $('rTime').onchange=()=>{ S.rTime=$('rTime').value||'08:00'; saveS(); remindSync(); };
   showVals();
 }
-function showVals(){ $('vSlant').textContent=S.slant+'°'; }
+function curSlant(){ return S.scale==='triton' ? (S.slantT??0) : S.slant; }
+function showVals(){ $('vSlant').textContent=curSlant()+'°'; }
 function updChips(){ $('chipLock').style.display = (NATIVE && S.nExpLock && S.nFocLock && stream) ? '' : 'none';
   $('chipZoom').style.display = (stream && S.zoom) ? '' : 'none'; $('chipZoom').textContent = S.zoom ? (Math.round(S.zoom*10)/10).toString().replace('.',',')+'×' : '';
   $('chipTorch').style.display = (stream && $('torchRow').style.display!=='none') ? '' : 'none'; $('chipTorch').classList.toggle('on', !!S.torch); }
@@ -638,7 +646,7 @@ document.addEventListener('visibilitychange', async()=>{ if(document.visibilityS
 
 // ---------- Markera område ----------
 let roiMode=false, drag=null;
-$('btnRoi').onclick=()=>{ if(!stream){ toast('Starta kameran först'); return; } roiMode=true; $('camHint').textContent='Dra en ruta runt hela den gröna displayen – ta med lite marginal'; $('btnRoi').classList.add('pri'); };
+$('btnRoi').onclick=()=>{ if(!stream){ toast('Starta kameran först'); return; } roiMode=true; $('camHint').textContent='Dra en ruta runt hela den '+(S.scale==='triton'?'röda':'gröna')+' displayen – ta med lite marginal'; $('btnRoi').classList.add('pri'); };
 // var på skärmen själva videobilden hamnar (video skalas med "contain")
 function vrect(){ const cw=ov.clientWidth, ch=ov.clientHeight, vw=video.videoWidth||cw, vh=video.videoHeight||ch, sc=Math.max(cw/vw, ch/vh);   // kamerarutan visar mitten av bilden (fyller rutan)
   return {ox:(cw-vw*sc)/2, oy:(ch-vh*sc)/2, w:vw*sc, h:vh*sc}; }
@@ -658,7 +666,8 @@ const work=document.createElement('canvas'), wctx=work.getContext('2d',{willRead
 const dbg=$('dbg'), dctx=dbg.getContext('2d');
 let lastDigits=[], lastChan=0, lastClip=false;
 
-// Letar upp den upplysta gröna LCD-displayen i bilden (följer med om telefonen rör sig)
+// Letar upp den upplysta LCD-displayen i bilden – grön (Envy) eller röd (Triton) – och följer med om telefonen rör sig
+function updScaleTexts(){ const t=S.scale==='triton'; $('autoFindTxt').textContent='Hitta den '+(t?'röda':'gröna')+' displayen automatiskt'; }
 const loc=document.createElement('canvas'), lctx=loc.getContext('2d',{willReadFrequently:true});
 let autoRoi=null, roiPend=null;
 function locateLCD(){
@@ -666,7 +675,8 @@ function locateLCD(){
   const LW=240, LH=Math.round(LW*vh/vw); loc.width=LW; loc.height=LH;
   lctx.drawImage(video,0,0,vw,vh,0,0,LW,LH);
   const d=lctx.getImageData(0,0,LW,LH).data, N=LW*LH, m=new Uint8Array(N);
-  for(let i=0,j=0;j<N;i+=4,j++){ const r=d[i],g=d[i+1],b=d[i+2]; m[j]=(g>90 && g-r>60 && g>b+15)?1:0; }
+  const red=S.scale==='triton';
+  for(let i=0,j=0;j<N;i+=4,j++){ const r=d[i],g=d[i+1],b=d[i+2]; m[j]= red ? ((r>110 && r-g>55 && r-b>35)?1:0) : ((g>90 && g-r>60 && g>b+15)?1:0); }
   const lab=new Int32Array(N), stack=new Int32Array(N); let best=null, id=0;
   for(let j=0;j<N;j++){ if(!m[j]||lab[j]) continue; id++; let sp=0, area=0, x0=1e9,y0=1e9,x1=-1,y1=-1; stack[sp++]=j; lab[j]=id;
     while(sp){ const k=stack[--sp], x=k%LW, y=(k/LW)|0; area++; if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y;
@@ -694,6 +704,11 @@ function locateLCD(){
 // Ett tal godkänns bara om minst 4 varianter läser exakt samma (och inget annat tal ligger nära), eller 3 om inget annat tal har mer än 1 röst.
 // Testat på 264 bilder från riktiga loggar: 243 rätt (förut 229), fel tal bara på en bild mitt i ett siffbyte (förut 5 fel).
 const KS=[0.25,0.18,0.12], KS_REL=[0.55,0.42,0.30], KS_LOW=[0.08,0.06,0.045], VOTE_NEED=4, VOTE_MARGIN=2;   // 0,25 först: är dess tre tolkningar överens räcker det (snabbväg)
+// Siffrornas form per vågtyp (i förhållande till siffrornas höjd h): Envy har breda siffror, Triton höga och smala (bredd ≈ 0,31 h, avstånd ≈ 0,41 h)
+// f1/f2 = minsta kontrast för ett tänt segment. Tritons släckta "spöksegment" syns svagt (3–8 % mörkare) men tända är ~75 % mörkare,
+// så där krävs tydlig kontrast och reserven med låga gränser används inte.
+const GEOS={ envy:{grp:0.12, narrow:0.3, wide:0.4, dmin:0.7, dmax:1.05, pitch:0.857, dw:0.545, lmin:0.6, f1:0.045, f2:0.035, low:true},
+             triton:{grp:0.05, narrow:0.17, wide:0.22, dmin:0.32, dmax:0.52, pitch:0.41, dw:0.31, lmin:0.42, f1:0.15, f2:0.15, low:false} };
 const SEGR=[['h',0,.18],['v',.2,.38,.55,1],['v',.62,.8,.5,.95],['h',.82,1],['v',.62,.8,0,.45],['v',.2,.38,.05,.5],['h',.4,.6]];
 function readDisplay(){
   if(S.autoFind){ const a=locateLCD(); if(!a) return null; S.roi=a; }
@@ -706,7 +721,7 @@ function readDisplay(){
   const px=wctx.getImageData(0,0,W,H).data, N=W*H;
   // Välj den färgkanal där siffrorna syns bäst. Vid överexponering är grönt "fullt" (255) både på
   // bakgrund och siffror – då syns siffrorna bara i blått. Jämför gråskala, grönt och blått.
-  const chans=[[.299,.587,.114,0],[0,1,0,0],[0,0,1,0],[0,-1,1,255]];   // gråskala, grönt, blått, blått−grönt (färgton)
+  const chans=[[.299,.587,.114,0],[0,1,0,0],[0,0,1,0],[0,-1,1,255],[1,0,0,0]];   // gråskala, grönt, blått, blått−grönt (färgton), rött (Triton)
   let best=0, bestC=-1;
   if(S.chanMode!=='luma'){
     for(let c=0;c<chans.length;c++){ const [wr,wg,wb,off]=chans[c], hh=new Uint32Array(256); let n=0;
@@ -716,13 +731,14 @@ function readDisplay(){
       if(con>bestC){ bestC=con; best=c; } }
   }
   if(typeof S.chanMode==='number') best=S.chanMode;
-  { const hh=new Uint32Array(256); let n=0; for(let y=Math.floor(H*.15);y<H*.85;y+=3) for(let x=Math.floor(W*.3);x<W*.97;x+=3){ hh[px[(y*W+x)*4+1]]++; n++; }
-    let a=0, p75=0; for(let v=0;v<256;v++){ a+=hh[v]; if(a>=n*0.75){ p75=v; break; } } lastClip = p75>=250; }
+  if(S.scale==='triton') best=4;   // röd bakgrundsbelysning: siffrorna syns tydligast i den röda kanalen
+  { const hh=new Uint32Array(256); let n=0; for(let y=Math.floor(H*.15);y<H*.85;y+=3) for(let x=Math.floor(W*.3);x<W*.97;x+=3){ hh[px[(y*W+x)*4+(S.scale==='triton'?0:1)]]++; n++; }
+    let a=0, p75=0; for(let v=0;v<256;v++){ a+=hh[v]; if(a>=n*0.75){ p75=v; break; } } lastClip = S.scale!=='triton' && p75>=250; }
   const [cr,cg,cb,co]=chans[best]; lastChan=best;
   const g0=new Float32Array(N);
   for(let i=0,j=0;j<N;i+=4,j++){ const v=Math.max(0,px[i]*cr+px[i+1]*cg+px[i+2]*cb+co); g0[j]=S.invert?255-v:v; }
   // räta upp lutande siffror
-  const sp=Math.tan(S.slant*Math.PI/180)*H, g1=new Float32Array(N);
+  const sp=Math.tan(curSlant()*Math.PI/180)*H, g1=new Float32Array(N);
   for(let y=0;y<H;y++){ const shf=(0.5-y/H)*sp; for(let x=0;x<W;x++){ let xs=Math.round(x+shf); xs=xs<0?0:xs>=W?W-1:xs; g1[y*W+x]=g0[y*W+xs]; } }
   // lätt utjämning 3x3
   const g=new Float32Array(g1);
@@ -738,6 +754,7 @@ function readDisplay(){
   const edge=Math.max(3,Math.round(W*(S.edgeFrac||0.05)));   // displayens ram ger mörka streck nära kanten – riktiga siffror sitter aldrig där
   const ct=(x,y)=> (x>=0&&x<W&&y>=0&&y<H) ? cont[y*W+x] : 0;
 
+  const GEO=GEOS[S.scale]||GEOS.envy;
   function analyze(k){
     const bin=new Uint8Array(N);
     for(let y=1;y<H-1;y++) for(let x=1;x<W-1;x++){ const j=y*W+x; bin[j]= g[j] < mean[j]*(1-k) ? 1 : 0; }
@@ -752,9 +769,9 @@ function readDisplay(){
     const mx=c=>Math.max(c.w,c.h), mn=c=>Math.min(c.w,c.h), isLong=c=>mx(c)>=2*mn(c);
     let lens=cand.filter(c=>isLong(c) && mn(c)>=3).map(mx).sort((a,b)=>a-b);
     let L=lens.length ? lens[lens.length>>1] : 0;
-    lens=lens.filter(v=>v>=0.6*L && v<=1.5*L); if(lens.length) L=lens[lens.length>>1];
+    lens=lens.filter(v=>v>=GEO.lmin*L && v<=1.5*L); if(lens.length) L=lens[lens.length>>1];
     // behåll segment och hopväxta siffror; släng punkt, "o", "g", tunna ramlinjer och brus
-    cand=cand.filter(c=>mx(c)>=0.6*L && (isLong(c) || mx(c)>=0.9*L) && mn(c)>=0.15*L && c.h<=2.4*L && c.w<=2*L);
+    cand=cand.filter(c=>mx(c)>=GEO.lmin*L && (isLong(c) || mx(c)>=0.9*L) && mn(c)>=0.15*L && c.h<=2.4*L && c.w<=2*L);
     const keep=new Uint8Array(comps.length+1); for(const c of cand) keep[c.id]=1;
     for(let j=0;j<N;j++) bin[j]= (lab[j]&&keep[lab[j]]) ? 1 : 0;
     const out={bin, boxes:[], digits:[], s:{}};
@@ -763,7 +780,7 @@ function readDisplay(){
     const T=Math.min(...bandSrc.map(c=>c.y0)), B=Math.max(...bandSrc.map(c=>c.y1)), h=B-T+1;
     cand=cand.filter(c=>{ const cy=(c.y0+c.y1)/2; return cy>=T-0.05*h && cy<=B+0.05*h; });
     cand.sort((a,b)=>a.x0-b.x0);
-    let groups=[]; for(const c of cand){ const gr=groups[groups.length-1]; if(gr && c.x0<=gr.x1+0.12*h){ gr.x1=Math.max(gr.x1,c.x1); } else groups.push({x0:c.x0,x1:c.x1}); }
+    let groups=[]; for(const c of cand){ const gr=groups[groups.length-1]; if(gr && c.x0<=gr.x1+GEO.grp*h){ gr.x1=Math.max(gr.x1,c.x1); } else groups.push({x0:c.x0,x1:c.x1}); }
     // vågen visar siffrorna högerställda: behåll gruppen längst till höger + grannar på normalt avstånd
     for(let i=groups.length-1;i>0;i--){ if(groups[i].x0-groups[i-1].x1>0.8*h){ groups=groups.slice(i); break; } }
     if(!groups.length) return out;
@@ -777,25 +794,25 @@ function readDisplay(){
       return {v:n?sum/n:0, hit:n?hit/n:0, r:[xa,ya,xb-xa+1,yb-ya+1]}; });
     const per=[], all=[];
     for(const gr of groups){ const w=gr.x1-gr.x0+1; out.digits.push([gr.x0/W, T/H, (gr.x1+1)/W, (B+1)/H]);
-      if(w<0.3*h){ per.push(null); continue; } const sc=score(gr.x0,w); sc.forEach(z=>all.push(z.v)); per.push(sc); }
-    const thrOf=a=>{ const s=a.slice().sort((x,y)=>x-y); const p90=s.length?s[Math.floor(s.length*0.9)]:0; return Math.max(0.045,0.45*p90); };
+      if(w<GEO.narrow*h){ per.push(null); continue; } const sc=score(gr.x0,w); sc.forEach(z=>all.push(z.v)); per.push(sc); }
+    const thrOf=a=>{ const s=a.slice().sort((x,y)=>x-y); const p90=s.length?s[Math.floor(s.length*0.9)]:0; return Math.max(GEO.f1,0.45*p90); };
     const thr=thrOf(all);
     // 1) binär: andel svarta träffar  2) kontrast: gemensam gräns i bilden
     let sb='', sk='';
     per.forEach(sc=>{ if(!sc){ sb+='1'; sk+='1'; return; }
       sb+=CODES[sc.map(z=>z.hit>0.5?'1':'0').join('')]||'?';
-      const td=S.perDigit===false ? thr : Math.max(0.035, 0.5*Math.max(...sc.map(z=>z.v)));   // egen gräns per siffra (ljuset varierar över displayen)
+      const td=S.perDigit===false ? thr : Math.max(GEO.f2, 0.5*Math.max(...sc.map(z=>z.v)));   // egen gräns per siffra (ljuset varierar över displayen)
       sk+=CODES[sc.map(z=>z.v>td?'1':'0').join('')]||'?';
       sc.forEach(z=>out.boxes.push([...z.r, z.v>thr])); });
     out.s.bin=sb; out.s.kon=sk;
     // 3) fack: fast avstånd mellan siffrorna, räknat från sista siffran
-    const wide=groups.filter(gr=>gr.x1-gr.x0+1>=0.4*h), diffs=[];
-    for(let i=1;i<wide.length;i++){ const d=wide[i].x1-wide[i-1].x1; if(d>0.7*h && d<1.05*h) diffs.push(d); }
-    const pitch=diffs.length ? diffs.sort((a,b)=>a-b)[diffs.length>>1] : 0.857*h, dw=0.545*h, xR=groups[groups.length-1].x1;
+    const wide=groups.filter(gr=>gr.x1-gr.x0+1>=GEO.wide*h), diffs=[];
+    for(let i=1;i<wide.length;i++){ const d=wide[i].x1-wide[i-1].x1; if(d>GEO.dmin*h && d<GEO.dmax*h) diffs.push(d); }
+    const pitch=diffs.length ? diffs.sort((a,b)=>a-b)[diffs.length>>1] : GEO.pitch*h, dw=GEO.dw*h, xR=groups[groups.length-1].x1;
     const slots=[]; for(let i=0;i<5;i++){ const right=xR-i*pitch, left=right-dw+1; if(left<edge) break; slots.push(score(left,dw)); }
     if(slots.length>=3){ const t2=thrOf(slots.slice(0,3).flat().map(z=>z.v)); let sf='';
       slots.forEach((sc,i)=>{ const mx=Math.max(...sc.map(z=>z.v));
-        const ts = (S.perDigit===false || mx<0.6*t2) ? t2 : Math.max(0.035, 0.5*mx);   // tänd siffra: egen gräns; släckt plats: gemensam
+        const ts = (S.perDigit===false || mx<0.6*t2) ? t2 : Math.max(GEO.f2, 0.5*mx);   // tänd siffra: egen gräns; släckt plats: gemensam
         const code=sc.map(z=>z.v>ts?'1':'0').join(''); let c=code==='0000000'?' ':(CODES[code]||'?'); if(i<3&&c===' ') c='?'; sf=c+sf; });
       out.s.fack=sf; }
     return out;
@@ -830,7 +847,7 @@ function readDisplay(){
   else {
     // Reserv vid svag kontrast (t.ex. överexponerad bild i kvällsljus): låga gränser, minst 2 av 3 överens
     const lv={};
-    for(const k of KS_LOW){ const a=analyze(k), sb=a.s.bin; if(sb!=null){ const n=sb.replace(/ /g,''); cands.push(n); if(okNum.test(n)) lv[n]=(lv[n]||0)+1; } }
+    if(GEO.low) for(const k of KS_LOW){ const a=analyze(k), sb=a.s.bin; if(sb!=null){ const n=sb.replace(/ /g,''); cands.push(n); if(okNum.test(n)) lv[n]=(lv[n]||0)+1; } }
     const lr=Object.entries(lv).sort((a,b)=>b[1]-a[1]);
     if(lr.length && lr[0][1]>=2 && (lr.length<2 || lr[0][1]>lr[1][1]) && !/^-?1+$/.test(lr[0][0])){ chars=lr[0][0]; usedLow=true; }
     else chars = cands.every(c=>c==='') ? '' : '?';      // tom display (t.ex. skymd) eller osäker avläsning
@@ -877,12 +894,16 @@ function madAligned(a,b,M=4){ const N=PAN.N; let best=1e9;
     for(let y=M;y<N-M;y++){ const ra=y*N, rb=(y+dy)*N+dx; for(let k=M;k<N-M;k++){ x+=Math.abs(a[ra+k]-b[rb+k]); } n+=N-2*M; }
     x/=n; if(x<best) best=x; }
   return best; }
+// Var vågskålen ligger i bilden: ovanför displayen på Envy, till höger om displayen på Triton
+function panRect(r){
+  if(S.scale==='triton' && r){ const x=Math.min(0.9, r.x+r.w*1.08), w=Math.min(1-x, r.w*1.1), y=Math.max(0, r.y-r.h*0.6), h=Math.min(1-y, r.h*2.6); return {x,y,w,h}; }
+  const bottom=r ? Math.min(0.95,Math.max(0.15, r.y-0.01)) : 0.5, top=Math.max(0, bottom-0.6); return {x:0, y:top, w:1, h:bottom-top}; }
 function panSample(){
   const vw=video.videoWidth, vh=video.videoHeight; if(!vw||!vh) return null;
-  const r=S.roi||autoRoi, bottom=r ? Math.min(0.95,Math.max(0.15, r.y-0.01)) : 0.5, top=Math.max(0, bottom-0.6);
+  const r=S.roi||autoRoi; const pr=panRect(r);
   const moved = !panRoiKey || !r ? (!!r !== !!panRoiKey) : (Math.abs(r.x-panRoiKey.x)>0.15 || Math.abs(r.y-panRoiKey.y)>0.15 || Math.abs(r.w-panRoiKey.w)>0.25*panRoiKey.w);
   if(moved){ panRoiKey=r?{x:r.x,y:r.y,w:r.w}:''; panRef=null; panRefWant=true; panPrev=null; }   // telefonen flyttad på riktigt eller zoomad: börja om (små svaj klarar jämförelsen)
-  try{ pctx.drawImage(video, 0, top*vh, vw, (bottom-top)*vh, 0, 0, PAN.N, PAN.N); }catch(e){ return null; }
+  try{ pctx.drawImage(video, pr.x*vw, pr.y*vh, pr.w*vw, pr.h*vh, 0, 0, PAN.N, PAN.N); }catch(e){ return null; }
   const d=pctx.getImageData(0,0,PAN.N,PAN.N).data, g=new Float32Array(PAN.N*PAN.N);
   for(let i=0;i<g.length;i++) g[i]=d[i*4]*0.3+d[i*4+1]*0.59+d[i*4+2]*0.11;
   return g;
@@ -1140,8 +1161,8 @@ function logSnap(type, info){
     if(type==='full'){ const c=document.createElement('canvas'), vw=video.videoWidth, vh=video.videoHeight; if(!vw) return;
       c.width=480; c.height=Math.round(480*vh/vw); c.getContext('2d').drawImage(video,0,0,c.width,c.height); img=c.toDataURL('image/jpeg',0.7); }
     else if(type==='pan'){ const c=document.createElement('canvas'), vw=video.videoWidth, vh=video.videoHeight; if(!vw) return;
-      const r=S.roi||autoRoi, bottom=r?Math.min(0.95,Math.max(0.15,r.y-0.01)):0.5, top=Math.max(0,bottom-0.6);
-      c.width=160; c.height=160; c.getContext('2d').drawImage(video,0,top*vh,vw,(bottom-top)*vh,0,0,160,160); img=c.toDataURL('image/jpeg',0.7); info=Object.assign({mot:+panMot.toFixed(1),diff:+panDiff.toFixed(1),burst:+panBurst.toFixed(1)},info); }
+      const pr=panRect(S.roi||autoRoi);
+      c.width=160; c.height=160; c.getContext('2d').drawImage(video,pr.x*vw,pr.y*vh,pr.w*vw,pr.h*vh,0,0,160,160); img=c.toDataURL('image/jpeg',0.7); info=Object.assign({mot:+panMot.toFixed(1),diff:+panDiff.toFixed(1),burst:+panBurst.toFixed(1)},info); }
     else { if(!work.width) return; img=work.toDataURL('image/jpeg',0.85); }   // utsnittet av displayen som avlästes   // utsnittet av displayen som avlästes
     LOG.cnt[type]++; LOG.snaps.push(Object.assign({t:logT(), type, roi:S.roi?{...S.roi}:null, img}, info));
   }catch(e){}
@@ -1159,7 +1180,7 @@ $('btnLogClear').onclick=async()=>{ if(await ask('Rensa testloggen?')){ Object.a
 $('btnLog').onclick=async()=>{
   if(!LOG.frames.length && !LOG.events.length){ toast('Loggen är tom – slå på "Spela in testlogg" först'); return; }
   let cam=null; try{ const tr=stream&&stream.getVideoTracks()[0]; if(tr) cam={settings:tr.getSettings(), caps:tr.getCapabilities?tr.getCapabilities():null}; }catch(e){}
-  const out={app:'vagavlasare', version:27, started:new Date(LOG.wall).toISOString(), exported:new Date().toISOString(), meta:LOG.meta, cam,
+  const out={app:'vagavlasare', version:28, scale:S.scale||'envy', started:new Date(LOG.wall).toISOString(), exported:new Date().toISOString(), meta:LOG.meta, cam,
     video:[video.videoWidth,video.videoHeight], settings:S, data:{dosor:D.dosor, lock:D.lock},
     framesFormat:['ms','värde','rå','status','roi','skålrörelse','skålskillnad','skåltopp','skålgräns'], frames:LOG.frames, events:LOG.events, snaps:LOG.snaps};
   const blob=new Blob([JSON.stringify(out)],{type:'application/json'});
