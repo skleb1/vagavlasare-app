@@ -97,7 +97,7 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
 <body>
 <main>
 <header class="top">
-  <div class="ttl">Vågläsare <span class="ver">v28</span></div>
+  <div class="ttl">Vågläsare <span class="ver">v29</span></div>
   <div class="mut" id="expInfo"></div>
 </header>
 <div id="note"></div>
@@ -269,7 +269,7 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
   </div>
 
   <button id="btnClear" class="wide danger" style="margin:16px 0 8px">Ny vecka (rensa allt)</button>
-  <div class="mut" style="text-align:center;margin-bottom:8px">Vågläsare version 28</div>
+  <div class="mut" style="text-align:center;margin-bottom:8px">Vågläsare version 29</div>
 </section>
 </main>
 
@@ -492,7 +492,7 @@ function bindSet(){
   $('sInv').checked=S.invert; $('sInv').onchange=()=>{ S.invert=$('sInv').checked; saveS(); };
   $('autoFind').checked=S.autoFind; $('autoFind').onchange=()=>{ S.autoFind=$('autoFind').checked; saveS(); };
   $('sScale').value=S.scale||'envy';
-  $('sScale').onchange=()=>{ S.scale=$('sScale').value; autoRoi=null; roiPend=null; if(S.autoFind) S.roi=null; panRef=null; panRefWant=true; panRoiKey=''; hist=[]; saveS(); updScaleTexts(); $('sSlant').value=curSlant(); showVals();
+  $('sScale').onchange=()=>{ S.scale=$('sScale').value; autoSlant=null; autoRoi=null; roiPend=null; if(S.autoFind) S.roi=null; panRef=null; panRefWant=true; panRoiKey=''; hist=[]; saveS(); updScaleTexts(); $('sSlant').value=curSlant(); showVals();
     toast(S.scale==='triton'?'Vågtyp: Triton (röd display)':'Vågtyp: Envy (grön display)'); };
   updScaleTexts();
   $('auto').checked=S.auto; $('auto').onchange=()=>{ S.auto=$('auto').checked; saveS(); };
@@ -502,7 +502,8 @@ function bindSet(){
   $('rDay').onchange=()=>{ S.rDay=+$('rDay').value; saveS(); remindSync(); }; $('rTime').onchange=()=>{ S.rTime=$('rTime').value||'08:00'; saveS(); remindSync(); };
   showVals();
 }
-function curSlant(){ return S.scale==='triton' ? (S.slantT??0) : S.slant; }
+let autoSlant=null;   // Triton: lutningen mäts på siffrorna och följs automatiskt
+function curSlant(){ return S.scale==='triton' ? (autoSlant ?? S.slantT ?? 0) : S.slant; }
 function showVals(){ $('vSlant').textContent=curSlant()+'°'; }
 function updChips(){ $('chipLock').style.display = (NATIVE && S.nExpLock && S.nFocLock && stream) ? '' : 'none';
   $('chipZoom').style.display = (stream && S.zoom) ? '' : 'none'; $('chipZoom').textContent = S.zoom ? (Math.round(S.zoom*10)/10).toString().replace('.',',')+'×' : '';
@@ -533,6 +534,14 @@ if(NATIVE){
   const st=document.createElement('style');
   st.textContent='html,body,main{background:transparent!important} #camWrap{background:transparent!important} #ncam{opacity:0} .camcard{background:transparent!important}';
   document.head.appendChild(st);
+  // Nyare app: bilden hämtas som fil (app://local/frame.jpg) – mycket mindre minne än en lång textsträng per bild
+  window.__nativeFrameReady=(n,w,h)=>{
+    if(decoding){ camMsg({cmd:'frameDone'}); return; }
+    decoding=true;
+    fetch('app://local/frame.jpg?n='+n).then(r=>r.blob()).then(b=>createImageBitmap(b)).then(bm=>{
+      if(c.width!==bm.width||c.height!==bm.height){ c.width=bm.width; c.height=bm.height; } nctx.drawImage(bm,0,0); bm.close&&bm.close(); })
+      .catch(()=>{}).finally(()=>{ decoding=false; camMsg({cmd:'frameDone'}); });
+  };
   window.__nativeCaps=caps=>{ nCaps=caps; setupNativeControls(); };
   window.__nativeInfo=t=>{ toast(t); };
 }
@@ -573,7 +582,7 @@ function setupNativeControls(){
 async function startCam(){
   if(NATIVE){
     stream={native:true, getTracks:()=>[], getVideoTracks:()=>[]};
-    camMsg({cmd:'start'}); nativeConfig();
+    camMsg({cmd:'start'}); nativeConfig(); store.set('vag_camOn', true);
     $('btnCam').textContent='Stoppa kamera'; $('btnCam').classList.remove('pri');
     $('camHint').textContent = (S.roi||S.autoFind) ? '' : 'Tryck "Markera själv" och dra en ruta runt hela displayen';
     requestAnimationFrame(loop); return;
@@ -640,7 +649,7 @@ function setupCamControls(){
   }
   if(!caps.focusDistance && !caps.torch && !(caps.whiteBalanceMode||[]).includes('manual')) $('camInfo').textContent='Den här kameran låter inte webbsidor ändra fokus, färgbalans eller ficklampa. '+$('camInfo').textContent;
 }
-function stopCam(){ if(lostNote){ lostNote.remove(); lostNote=null; } lastOk=0; octx.clearRect(0,0,ov.width,ov.height); lastDigits=[]; if(NATIVE){ camMsg({cmd:'stop'}); camMsg({cmd:'preview', show:false}); pvLast='off'; stream=null; } if(stream){ stream.getTracks().forEach(t=>t.stop()); stream=null; } video.srcObject=null; $('btnCam').textContent='Starta kamera'; $('btnCam').classList.add('pri'); setStatus('Ingen kamera',''); try{ wakeLock&&wakeLock.release(); }catch(e){} }
+function stopCam(){ if(lostNote){ lostNote.remove(); lostNote=null; } lastOk=0; octx.clearRect(0,0,ov.width,ov.height); lastDigits=[]; if(NATIVE){ camMsg({cmd:'stop'}); camMsg({cmd:'preview', show:false}); pvLast='off'; stream=null; store.set('vag_camOn', false); } if(stream){ stream.getTracks().forEach(t=>t.stop()); stream=null; } video.srcObject=null; $('btnCam').textContent='Starta kamera'; $('btnCam').classList.add('pri'); setStatus('Ingen kamera',''); try{ wakeLock&&wakeLock.release(); }catch(e){} }
 $('btnCam').onclick=()=> stream ? stopCam() : startCam();
 document.addEventListener('visibilitychange', async()=>{ if(document.visibilityState==='visible' && stream && 'wakeLock' in navigator){ try{ wakeLock=await navigator.wakeLock.request('screen'); }catch(e){} } });
 
@@ -707,8 +716,8 @@ const KS=[0.25,0.18,0.12], KS_REL=[0.55,0.42,0.30], KS_LOW=[0.08,0.06,0.045], VO
 // Siffrornas form per vågtyp (i förhållande till siffrornas höjd h): Envy har breda siffror, Triton höga och smala (bredd ≈ 0,31 h, avstånd ≈ 0,41 h)
 // f1/f2 = minsta kontrast för ett tänt segment. Tritons släckta "spöksegment" syns svagt (3–8 % mörkare) men tända är ~75 % mörkare,
 // så där krävs tydlig kontrast och reserven med låga gränser används inte.
-const GEOS={ envy:{grp:0.12, narrow:0.3, wide:0.4, dmin:0.7, dmax:1.05, pitch:0.857, dw:0.545, lmin:0.6, f1:0.045, f2:0.035, low:true},
-             triton:{grp:0.05, narrow:0.17, wide:0.22, dmin:0.32, dmax:0.52, pitch:0.41, dw:0.31, lmin:0.42, f1:0.15, f2:0.15, low:false} };
+const GEOS={ envy:{grp:0.12, narrow:0.3, wide:0.4, dmin:0.7, dmax:1.05, pitch:0.857, dw:0.545, lmin:0.6, f1:0.045, f2:0.035, low:true, thin:0.15},
+             triton:{grp:0.05, narrow:0.17, wide:0.22, dmin:0.32, dmax:0.52, pitch:0.41, dw:0.31, lmin:0.3, f1:0.15, f2:0.15, low:false, thin:0.07, autoSlant:true} };
 const SEGR=[['h',0,.18],['v',.2,.38,.55,1],['v',.62,.8,.5,.95],['h',.82,1],['v',.62,.8,0,.45],['v',.2,.38,.05,.5],['h',.4,.6]];
 function readDisplay(){
   if(S.autoFind){ const a=locateLCD(); if(!a) return null; S.roi=a; }
@@ -760,23 +769,25 @@ function readDisplay(){
     for(let y=1;y<H-1;y++) for(let x=1;x<W-1;x++){ const j=y*W+x; bin[j]= g[j] < mean[j]*(1-k) ? 1 : 0; }
     // sammanhängande delar (segment)
     const lab=new Int32Array(N), stk=new Int32Array(N), comps=[];
-    for(let j=0;j<N;j++){ if(!bin[j]||lab[j]) continue; const id=comps.length+1; let sp=0,area=0,x0=1e9,y0=1e9,x1=-1,y1=-1; stk[sp++]=j; lab[j]=id;
-      while(sp){ const q=stk[--sp], x=q%W, y=(q/W)|0; area++; if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y;
+    for(let j=0;j<N;j++){ if(!bin[j]||lab[j]) continue; const id=comps.length+1; let sp=0,area=0,x0=1e9,y0=1e9,x1=-1,y1=-1,mx_=0,my_=0,mxy=0,myy=0; stk[sp++]=j; lab[j]=id;
+      while(sp){ const q=stk[--sp], x=q%W, y=(q/W)|0; area++; mx_+=x; my_+=y; mxy+=x*y; myy+=y*y; if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y;
         if(x>0&&bin[q-1]&&!lab[q-1]){lab[q-1]=id;stk[sp++]=q-1;} if(x<W-1&&bin[q+1]&&!lab[q+1]){lab[q+1]=id;stk[sp++]=q+1;}
         if(y>0&&bin[q-W]&&!lab[q-W]){lab[q-W]=id;stk[sp++]=q-W;} if(y<H-1&&bin[q+W]&&!lab[q+W]){lab[q+W]=id;stk[sp++]=q+W;} }
-      comps.push({id,area,x0,y0,x1,y1,w:x1-x0+1,h:y1-y0+1}); }
+      const vy=myy/area-(my_/area)**2, slope = vy>0 ? (mxy/area-(mx_/area)*(my_/area))/vy : 0;   // lutning dx/dy (för automatisk upprätning)
+      comps.push({id,area,x0,y0,x1,y1,w:x1-x0+1,h:y1-y0+1,slope}); }
     let cand=comps.filter(c=>c.area>=6 && c.x0>edge && c.x1<W-1-edge && c.w<0.6*W && c.h<0.95*H);
     const mx=c=>Math.max(c.w,c.h), mn=c=>Math.min(c.w,c.h), isLong=c=>mx(c)>=2*mn(c);
     let lens=cand.filter(c=>isLong(c) && mn(c)>=3).map(mx).sort((a,b)=>a-b);
     let L=lens.length ? lens[lens.length>>1] : 0;
     lens=lens.filter(v=>v>=GEO.lmin*L && v<=1.5*L); if(lens.length) L=lens[lens.length>>1];
     // behåll segment och hopväxta siffror; släng punkt, "o", "g", tunna ramlinjer och brus
-    cand=cand.filter(c=>mx(c)>=GEO.lmin*L && (isLong(c) || mx(c)>=0.9*L) && mn(c)>=0.15*L && c.h<=2.4*L && c.w<=2*L);
+    cand=cand.filter(c=>mx(c)>=GEO.lmin*L && (isLong(c) || mx(c)>=0.9*L) && mn(c)>=GEO.thin*L && c.h<=2.4*L && c.w<=2*L);
     const keep=new Uint8Array(comps.length+1); for(const c of cand) keep[c.id]=1;
     for(let j=0;j<N;j++) bin[j]= (lab[j]&&keep[lab[j]]) ? 1 : 0;
     const out={bin, boxes:[], digits:[], s:{}};
     if(!cand.length) return out;
     const vert=cand.filter(c=>c.h>=c.w); const bandSrc=vert.length?vert:cand;
+    { const sl=cand.filter(c=>c.h>=2.5*Math.min(c.w,c.h) && c.h>=0.6*L).map(c=>c.slope).sort((a,b)=>a-b); out.slope = sl.length>=3 ? sl[sl.length>>1] : null; }
     const T=Math.min(...bandSrc.map(c=>c.y0)), B=Math.max(...bandSrc.map(c=>c.y1)), h=B-T+1;
     cand=cand.filter(c=>{ const cy=(c.y0+c.y1)/2; return cy>=T-0.05*h && cy<=B+0.05*h; });
     cand.sort((a,b)=>a.x0-b.x0);
@@ -828,7 +839,9 @@ function readDisplay(){
   const need=Math.max(1,S.decimals)+1;
   const okNum=new RegExp('^-?\\d{'+need+',}$');
   for(const k of ks){
-    const a=analyze(k); if(!show) show=a;
+    const a=analyze(k); if(!show){ show=a;
+      // Triton: följ siffrornas lutning (de är kursiva, och telefonen kan stå snett). Kvarvarande lutning efter upprätningen mäts och rättas stegvis.
+      if(GEO.autoSlant && a.slope!=null){ const cur=curSlant(), res=-Math.atan(a.slope)*180/Math.PI; autoSlant=Math.max(-5, Math.min(20, cur+0.5*res)); } }
     for(const key of ['bin','kon','fack']){ const s=a.s[key]; if(s==null) continue; const n=s.replace(/ /g,''); cands.push(n);
       if(okNum.test(n)) votes[n]=(votes[n]||0)+1; }
     if(k===ks[0]){ const v=Object.entries(votes); if(v.length===1 && v[0][1]===3) break; }   // snabbväg: alla tre överens
@@ -1144,11 +1157,12 @@ $('btnCopy').onclick=()=>{
 
 // ---------- Testlogg ----------
 const LOG={on:false, start:0, wall:0, frames:[], events:[], snaps:[], cnt:{fail:0,save:0,ok:0,full:0,pan:0}, last:{fail:-1e9,ok:-1e9,full:-1e9}, meta:{}};
-const SNAPMAX={fail:300, save:400, ok:120, full:40, pan:500};
+const SNAPMAX={fail:200, save:250, ok:80, full:30, pan:200};
+LOG.tot={f:0,e:0,s:0,saved:0};   // det som redan sparats i appens loggfil (iPhone)
 function logT(){ return Math.round(performance.now()-LOG.start); }
 function logEvent(type, ...a){ if(LOG.on) LOG.events.push([logT(), type, ...a]); }
 function logFrame(r, res, now){
-  if(LOG.frames.length<40000) LOG.frames.push([Math.round(now-LOG.start), r ? (r.ok ? r.val : '?') : '-', r ? r.raw : '', res ? res.status[0] : '(hoppar)',
+  if(LOG.frames.length+LOG.tot.f<60000) LOG.frames.push([Math.round(now-LOG.start), r ? (r.ok ? r.val : '?') : '-', r ? r.raw : '', res ? res.status[0] : '(hoppar)',
     S.roi ? [S.roi.x,S.roi.y,S.roi.w,S.roi.h].map(v=>+v.toFixed(4)) : null, +panMot.toFixed(1), +panDiff.toFixed(1), +panBurst.toFixed(1), +panThr().toFixed(1)]);
   if(r && !r.ok && now-LOG.last.fail>1500){ LOG.last.fail=now; logSnap('fail',{raw:r.raw}); }
   if(r && r.ok && !r.blank && now-LOG.last.ok>10000){ LOG.last.ok=now; logSnap('ok',{raw:r.raw,val:r.val}); }
@@ -1167,26 +1181,50 @@ function logSnap(type, info){
     LOG.cnt[type]++; LOG.snaps.push(Object.assign({t:logT(), type, roi:S.roi?{...S.roi}:null, img}, info));
   }catch(e){}
 }
-function logInfo(){ $('logInfo').textContent = LOG.on||LOG.frames.length ? `${LOG.on?'Spelar in':'Pausad'} · ${Math.round((LOG.on?performance.now()-LOG.start:LOG.dur||0)/60000)} min · ${LOG.frames.length} avläsningar · ${LOG.snaps.length} bilder · ${LOG.events.filter(e=>e[1]==='sparad').length} sparade` : 'Av'; }
+function logInfo(){ $('logInfo').textContent = LOG.on||LOG.frames.length ? `${LOG.on?'Spelar in':'Pausad'} · ${Math.round((LOG.on?performance.now()-LOG.start:LOG.dur||0)/60000)} min · ${LOG.frames.length+LOG.tot.f} avläsningar · ${LOG.snaps.length+LOG.tot.s} bilder · ${LOG.events.filter(e=>e[1]==='sparad').length+LOG.tot.saved} sparade` : 'Av'; }
 setInterval(()=>{ if(LOG.on || LOG.frames.length) logInfo(); }, 1000);
+// I appen skrivs loggen till en fil var 5:e sekund och töms ur minnet – den finns kvar även om sidan startar om
+function logFlush(){
+  if(!NATIVE) return;
+  if(!LOG.frames.length && !LOG.events.length && !LOG.snaps.length) return;
+  const part={frames:LOG.frames, events:LOG.events, snaps:LOG.snaps};
+  camMsg({cmd:'logappend', line:JSON.stringify(part)});
+  LOG.tot.f+=LOG.frames.length; LOG.tot.e+=LOG.events.length; LOG.tot.s+=LOG.snaps.length; LOG.tot.saved+=LOG.events.filter(e=>e[1]==='sparad').length;
+  LOG.frames=[]; LOG.events=[]; LOG.snaps=[];
+}
+setInterval(()=>{ if(LOG.on) logFlush(); }, 5000);
+function logHeader(){ if(NATIVE) camMsg({cmd:'logappend', line:JSON.stringify({hdr:{wall:LOG.wall, meta:LOG.meta}})}); }
+let logRestored=false;
+async function logRestore(){   // efter omstart: fortsätt där loggen var
+  if(!NATIVE || logRestored || !store.get('vag_logOn', false)) return; logRestored=true;
+  try{ const txt=await (await fetch('app://local/log.jsonl?'+Date.now())).text(); let hdr=null;
+    for(const ln of txt.split('\n')){ if(!ln.trim()) continue; const o=JSON.parse(ln);
+      if(o.hdr){ hdr=o.hdr; continue; } LOG.tot.f+=o.frames.length; LOG.tot.e+=o.events.length; LOG.tot.s+=o.snaps.length; LOG.tot.saved+=o.events.filter(e=>e[1]==='sparad').length;
+      for(const sn of o.snaps) if(LOG.cnt[sn.type]!=null) LOG.cnt[sn.type]++; }
+    if(!hdr) return;
+    LOG.wall=hdr.wall; LOG.meta=hdr.meta||{}; LOG.start=performance.now()-(Date.now()-hdr.wall); LOG.on=true; $('logOn').checked=true;
+    logEvent('omstart'); logInfo();
+  }catch(e){}
+}
 $('logOn').onchange=()=>{
-  if($('logOn').checked){ if(!LOG.frames.length){ LOG.start=performance.now(); LOG.wall=Date.now(); }
+  store.set('vag_logOn', $('logOn').checked);
+  if($('logOn').checked){ const fresh=!LOG.frames.length && !LOG.tot.f; if(fresh){ LOG.start=performance.now(); LOG.wall=Date.now(); if(NATIVE) camMsg({cmd:'logclear'}); }
     LOG.on=true; LOG.meta={ua:navigator.userAgent, screen:[screen.width,screen.height,devicePixelRatio]};
+    if(fresh) logHeader();
     logEvent('start', JSON.parse(JSON.stringify(S))); logSnap('full',{}); }
   else { logEvent('stopp'); LOG.on=false; LOG.dur=performance.now()-LOG.start; }
   logInfo();
 };
-$('btnLogClear').onclick=async()=>{ if(await ask('Rensa testloggen?')){ Object.assign(LOG,{frames:[],events:[],snaps:[],cnt:{fail:0,save:0,ok:0,full:0,pan:0},last:{fail:-1e9,ok:-1e9,full:-1e9}}); if(LOG.on){ LOG.start=performance.now(); LOG.wall=Date.now(); } logInfo(); } };
+$('btnLogClear').onclick=async()=>{ if(await ask('Rensa testloggen?')){ Object.assign(LOG,{frames:[],events:[],snaps:[],cnt:{fail:0,save:0,ok:0,full:0,pan:0},last:{fail:-1e9,ok:-1e9,full:-1e9},tot:{f:0,e:0,s:0,saved:0}}); if(NATIVE) camMsg({cmd:'logclear'}); if(LOG.on){ LOG.start=performance.now(); LOG.wall=Date.now(); logHeader(); } logInfo(); } };
 $('btnLog').onclick=async()=>{
-  if(!LOG.frames.length && !LOG.events.length){ toast('Loggen är tom – slå på "Spela in testlogg" först'); return; }
+  if(!LOG.frames.length && !LOG.events.length && !LOG.tot.f){ toast('Loggen är tom – slå på "Spela in testlogg" först'); return; }
   let cam=null; try{ const tr=stream&&stream.getVideoTracks()[0]; if(tr) cam={settings:tr.getSettings(), caps:tr.getCapabilities?tr.getCapabilities():null}; }catch(e){}
-  const out={app:'vagavlasare', version:28, scale:S.scale||'envy', started:new Date(LOG.wall).toISOString(), exported:new Date().toISOString(), meta:LOG.meta, cam,
+  const out={app:'vagavlasare', version:29, scale:S.scale||'envy', started:new Date(LOG.wall).toISOString(), exported:new Date().toISOString(), meta:LOG.meta, cam,
     video:[video.videoWidth,video.videoHeight], settings:S, data:{dosor:D.dosor, lock:D.lock},
     framesFormat:['ms','värde','rå','status','roi','skålrörelse','skålskillnad','skåltopp','skålgräns'], frames:LOG.frames, events:LOG.events, snaps:LOG.snaps};
-  const blob=new Blob([JSON.stringify(out)],{type:'application/json'});
   const d=new Date(), fname=`vaglogg-${d.toISOString().slice(0,10)}-${String(d.getHours()).padStart(2,'0')}${String(d.getMinutes()).padStart(2,'0')}.json`;
-  const file=new File([blob], fname, {type:'application/json'});
-  if(NATIVE){ shareNative(blob, fname); return; }
+  if(NATIVE){ logFlush(); const head=Object.assign({},out,{frames:[],events:[],snaps:[]}); camMsg({cmd:'logexport', head:JSON.stringify(head), name:fname}); return; }   // appen sätter ihop filen själv
+  const blob=new Blob([JSON.stringify(out)],{type:'application/json'}), file=new File([blob], fname, {type:'application/json'});
   try{ if(navigator.canShare && navigator.canShare({files:[file]})){ await navigator.share({files:[file], title:fname}); return; } }catch(e){ if(e.name==='AbortError') return; }
   try{ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=fname; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); }
   catch(e){ toast('Kunde inte spara loggen'); }
@@ -1207,6 +1245,8 @@ window.__nativeApp=info=>{   // från appen: när signeringen går ut
     $('expInfo').textContent = 'Fungerar till '+d.toLocaleDateString('sv-SE',{weekday:'short',day:'numeric',month:'short'});
     $('remInfo').textContent = 'Appen slutar starta '+d.toLocaleString('sv-SE',{weekday:'long',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'})+'. Installera om med Sideloadly innan dess – vikterna ligger kvar.';
     if(left<1.5) notify(left<0.5?'bad':'warn', left<0 ? 'Appen behöver installeras om' : 'Installera om appen snart', 'Kör Sideloadly igen – vikterna ligger kvar.', [], 15000); }
+  if(info && info.crashed){ logRestore(); if(store.get('vag_camOn', false)){ setTimeout(()=>{ if(!stream) startCam(); }, 300);
+      notify('warn','Appen startade om sidan','Kameran är igång igen och vikterna finns kvar.',[],8000); } }
   if(info && info.denied) notify('warn','Notiser är avstängda','Slå på dem under Inställningar → Vågläsare → Notiser i iPhone.',[],12000);
 };
 if(!NATIVE){ $('remWeb').style.display=''; $('remNative').style.display='none'; }
@@ -1216,7 +1256,7 @@ document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState=
 window.addEventListener('pagehide', onLeave);
 window.__onBackground = onLeave;
 
-bindSet(); render(); remindSync();
+bindSet(); render(); remindSync(); logRestore();
 </script>
 </body>
 </html>

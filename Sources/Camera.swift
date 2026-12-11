@@ -6,7 +6,7 @@ import UIKit
 /// Bakre kameran med full kontroll: låst exponering, ljusstyrka, låst fokus, färgbalans, zoom och ficklampa.
 /// Bilderna skickas till webbsidan som JPEG (högst ~20 per sekund, nästa skickas först när sidan ritat förra).
 final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
-    var onFrame: ((String, Int, Int) -> Void)?
+    var onFrame: ((Data, Int, Int) -> Void)?
     var onCaps: ((String) -> Void)?
     var onInfo: ((String) -> Void)?
 
@@ -250,6 +250,6 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
               let jpeg = ciContext.jpegRepresentation(of: image, colorSpace: colorSpace, options: [quality: 0.82]) else {
             frameDone(); return
         }
-        onFrame?(jpeg.base64EncodedString(), w, h)
+        onFrame?(jpeg, w, h)
     }
 }

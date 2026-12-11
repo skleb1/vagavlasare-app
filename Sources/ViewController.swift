@@ -51,9 +51,10 @@ final class ViewController: UIViewController, WKScriptMessageHandler, WKNavigati
             self?.webView.evaluateJavaScript("window.__onBackground&&window.__onBackground()", completionHandler: nil)
         }
 
-        camera.onFrame = { [weak self] b64, w, h in
+        camera.onFrame = { [weak self] jpeg, w, h in
+            let n = FrameStore.shared.put(jpeg)   // sidan hämtar bilden som fil: app://local/frame.jpg
             DispatchQueue.main.async {
-                self?.webView.evaluateJavaScript("window.__nativeFrame&&window.__nativeFrame('\(b64)',\(w),\(h))", completionHandler: nil)
+                self?.webView.evaluateJavaScript("window.__nativeFrameReady&&window.__nativeFrameReady(\(n),\(w),\(h))", completionHandler: nil)
             }
         }
         camera.onCaps = { [weak self] json in
@@ -72,7 +73,18 @@ final class ViewController: UIViewController, WKScriptMessageHandler, WKNavigati
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
 
     // Sidan har laddats: berätta när appens signering går ut (gratis Apple-ID = 7 dagar)
+    private var crashed = false
+    /// iPhone har stängt sidans process (oftast för att spara minne): ladda om och låt sidan starta kameran igen
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        crashed = true
+        webView.reload()
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if crashed {
+            crashed = false
+            webView.evaluateJavaScript("window.__nativeApp&&window.__nativeApp({crashed:true})", completionHandler: nil)
+        }
         if let exp = Self.provisionExpiry() {
             let ms = Int(exp.timeIntervalSince1970 * 1000)
             webView.evaluateJavaScript("window.__nativeApp&&window.__nativeApp({expires:\(ms)})", completionHandler: nil)
@@ -179,6 +191,10 @@ final class ViewController: UIViewController, WKScriptMessageHandler, WKNavigati
         case "preview":   placePreview(m)
         case "remind":    remind(m)
         case "haptic":    haptic((m["kind"] as? String) ?? "warning")
+        case "logappend":
+            if let line = m["line"] as? String { LogFile.append(line) }
+        case "logclear":  LogFile.clear()
+        case "logexport": exportLog(head: (m["head"] as? String) ?? "{}", name: (m["name"] as? String) ?? "vaglogg.json")
         case "copy":      UIPasteboard.general.string = (m["text"] as? String) ?? ""
         case "share":     share(name: (m["name"] as? String) ?? "fil", base64: (m["b64"] as? String) ?? "")
         default: break
@@ -216,9 +232,29 @@ final class ViewController: UIViewController, WKScriptMessageHandler, WKNavigati
         return false
     }
 
+    /// Sätter ihop testloggen (huvud + alla sparade delar) till en JSON-fil och visar delningsmenyn
+    private func exportLog(head: String, name: String) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard var out = (try? JSONSerialization.jsonObject(with: Data(head.utf8))) as? [String: Any] else { return }
+            var frames: [Any] = [], events: [Any] = [], snaps: [Any] = []
+            for line in LogFile.lines() {
+                guard let o = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { continue }
+                if o["hdr"] != nil { continue }
+                frames += (o["frames"] as? [Any]) ?? []; events += (o["events"] as? [Any]) ?? []; snaps += (o["snaps"] as? [Any]) ?? []
+            }
+            out["frames"] = frames; out["events"] = events; out["snaps"] = snaps
+            guard let data = try? JSONSerialization.data(withJSONObject: out) else { return }
+            DispatchQueue.main.async { self.share(name: name, data: data) }
+        }
+    }
+
     /// Visar iPhones delningsmeny (Spara i Filer, Mail, Excel …) för en fil från webbsidan
     private func share(name: String, base64: String) {
         guard let data = Data(base64Encoded: base64) else { return }
+        share(name: name, data: data)
+    }
+
+    private func share(name: String, data: Data) {
         let safeName = name.replacingOccurrences(of: "/", with: "-")
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(safeName)
         do { try data.write(to: url, options: .atomic) } catch { return }
@@ -244,6 +280,14 @@ final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
         guard let url = urlSchemeTask.request.url else { return }
         var path = url.path
         if path.isEmpty || path == "/" { path = "/index.html" }
+        if path == "/frame.jpg" || path == "/log.jsonl" {
+            let data = path == "/frame.jpg" ? (FrameStore.shared.latest() ?? Data()) : LogFile.data()
+            let mime = path == "/frame.jpg" ? "image/jpeg" : "application/x-ndjson; charset=utf-8"
+            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                                           headerFields: ["Content-Type": mime, "Content-Length": String(data.count), "Cache-Control": "no-store"])!
+            urlSchemeTask.didReceive(response); urlSchemeTask.didReceive(data); urlSchemeTask.didFinish()
+            return
+        }
         let file = String(path.dropFirst())
         let name = (file as NSString).deletingPathExtension
         let ext = (file as NSString).pathExtension
@@ -268,4 +312,30 @@ final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
+}
+
+/// Senaste kamerabilden (JPEG) – hämtas av sidan som app://local/frame.jpg
+final class FrameStore {
+    static let shared = FrameStore()
+    private let lock = NSLock()
+    private var data: Data?
+    private var n = 0
+    func put(_ d: Data) -> Int { lock.lock(); data = d; n += 1; let k = n; lock.unlock(); return k }
+    func latest() -> Data? { lock.lock(); defer { lock.unlock() }; return data }
+}
+
+/// Testloggen sparas löpande i en fil (en rad per del) så att den finns kvar om sidan startar om
+enum LogFile {
+    static let url: URL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("vaglogg.jsonl")
+    static let queue = DispatchQueue(label: "vagavlasare.logfile")
+    static func append(_ line: String) {
+        queue.async {
+            let d = Data((line + "\n").utf8)
+            if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(d); try? h.close() }
+            else { try? d.write(to: url, options: .atomic) }
+        }
+    }
+    static func clear() { queue.async { try? FileManager.default.removeItem(at: url) } }
+    static func data() -> Data { queue.sync { (try? Data(contentsOf: url)) ?? Data() } }
+    static func lines() -> [String] { String(decoding: data(), as: UTF8.self).split(separator: "\n").map(String.init) }
 }
